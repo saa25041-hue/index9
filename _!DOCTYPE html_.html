@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>オセロ</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @keyframes popPuni {
+      0% { transform: scale(0.1) rotate(-15deg); opacity: 0; }
+      40% { transform: scale(1.25) rotate(10deg); opacity: 1; }
+      70% { transform: scale(0.9) rotate(-5deg); }
+      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    .animate-pop-puni {
+      animation: popPuni 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+    @keyframes particleOut {
+      0% { transform: translate(-50%, -50%) scale(0.5) rotate(0deg); opacity: 1; }
+      80% { opacity: 1; }
+      100% { transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(1.5) rotate(var(--rot)); opacity: 0; }
+    }
+    @keyframes boardBounce {
+      0% { transform: scale(1); }
+      30% { transform: scale(0.98); }
+      60% { transform: scale(1.02); }
+      100% { transform: scale(1); }
+    }
+    .animate-board-bounce {
+      animation: boardBounce 0.3s ease-in-out;
+    }
+    @keyframes confettiFall {
+      0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+      100% { transform: translateY(100vh) rotate(720deg); opacity: 0; }
+    }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen bg-pink-50 text-neutral-800 font-sans p-4">
+
+  <div class="max-w-md w-full bg-white p-6 rounded-3xl shadow-xl border border-pink-100 relative">
+    
+    <!-- リザルトモーダル -->
+    <div id="modal" class="absolute inset-0 z-50 flex items-center justify-center bg-white/60 backdrop-blur-sm rounded-3xl transition-opacity duration-500 overflow-hidden hidden opacity-0">
+      <div id="confetti-container" class="absolute inset-0 pointer-events-none overflow-hidden rounded-3xl z-0"></div>
+      <div class="flex flex-col items-center justify-center p-8 bg-white/90 backdrop-blur-md rounded-[2rem] shadow-2xl border-4 border-pink-200 transform animate-pop-puni relative z-10 w-4/5 text-center">
+        <div id="modal-icon" class="mb-4"></div>
+        <h2 id="modal-title" class="text-2xl font-black mb-1"></h2>
+        
+        <div class="flex items-center gap-6 text-xl font-bold text-neutral-600 mb-8 mt-4 bg-pink-50/50 p-4 rounded-2xl w-full justify-center">
+          <div class="flex flex-col items-center">
+            <span class="text-xs text-neutral-400 mb-1">あなた</span>
+            <span id="modal-score-black" class="text-3xl"></span>
+          </div>
+          <div class="text-2xl text-neutral-300">-</div>
+          <div class="flex flex-col items-center">
+            <span class="text-xs text-neutral-400 mb-1">CPU</span>
+            <span id="modal-score-white" class="text-3xl"></span>
+          </div>
+        </div>
+
+        <button onclick="resetGame()" class="px-6 py-3 bg-pink-400 hover:bg-pink-500 text-white rounded-full font-bold transition-transform active:scale-90 text-lg shadow-pink-200 shadow-lg flex items-center gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+          もう一度遊ぶ
+        </button>
+      </div>
+    </div>
+
+    <!-- ヘッダーエリア -->
+    <div class="flex items-center justify-between mb-4">
+      <h1 id="game-title" class="text-xl sm:text-2xl font-black text-pink-500 tracking-tight flex items-center gap-2">
+        <!-- JSで挿入 -->
+      </h1>
+      <button onclick="resetGame()" class="flex items-center gap-1.5 px-3 py-2 bg-pink-100 hover:bg-pink-200 text-pink-600 rounded-full font-bold transition-transform active:scale-90 text-sm whitespace-nowrap">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+        最初から
+      </button>
+    </div>
+
+    <!-- 難易度選択エリア -->
+    <div id="difficulty-buttons" class="flex items-center justify-center gap-1 sm:gap-2 mb-6 bg-pink-50/50 p-2 rounded-2xl border border-pink-100 flex-wrap">
+      <span class="text-sm font-bold text-pink-500 mr-1 w-full text-center sm:w-auto sm:text-left mb-2 sm:mb-0">CPUの強さ:</span>
+      <!-- JSで挿入 -->
+    </div>
+
+    <!-- スコア・ターン表示エリア -->
+    <div class="flex justify-between items-center bg-pink-50/50 rounded-2xl p-4 mb-6 border border-pink-100 shadow-inner overflow-hidden">
+      <div id="player-black-panel" class="flex flex-col items-center p-3 rounded-xl min-w-[80px] transition-all duration-500 transform" style="transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1)">
+        <span class="text-xs font-bold text-neutral-500 mb-1">あなた</span>
+        <div id="icon-black" class="w-10 h-10 rounded-full bg-neutral-800 shadow-[inset_-3px_-3px_6px_rgba(0,0,0,0.5)] flex items-center justify-center mb-2"></div>
+        <span id="score-black" class="font-bold text-lg leading-none text-neutral-700">2</span>
+      </div>
+      
+      <div class="flex flex-col items-center justify-center flex-1 px-4">
+        <div id="turn-status" class="flex flex-col items-center">
+          <span id="turn-text" class="font-bold text-neutral-600">あなたの番です</span>
+        </div>
+      </div>
+
+      <div id="player-white-panel" class="flex flex-col items-center p-3 rounded-xl min-w-[80px] transition-all duration-500 transform" style="transition-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1)">
+        <span class="text-xs font-bold text-neutral-500 mb-1">CPU</span>
+        <div id="icon-white" class="w-10 h-10 rounded-full bg-white border border-neutral-200 shadow-[inset_-3px_-3px_6px_rgba(0,0,0,0.1)] flex items-center justify-center mb-2"></div>
+        <span id="score-white" class="font-bold text-lg leading-none text-neutral-700">2</span>
+      </div>
+    </div>
+
+    <!-- スキップメッセージ -->
+    <div id="pass-message" class="hidden mb-4 p-3 bg-amber-50 border border-amber-200 text-amber-700 rounded-xl text-sm font-bold flex items-center justify-center gap-2 animate-in fade-in slide-in-from-top-2">
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+      <span id="pass-text"></span>
+    </div>
+
+    <!-- オセロ盤 -->
+    <div id="board-container" class="bg-emerald-600 p-2.5 rounded-xl shadow-lg border-b-4 border-r-4 border-emerald-800 mx-auto aspect-square">
+      <div id="board" class="grid grid-cols-8 grid-rows-8 gap-1 w-full h-full">
+        <!-- JSで挿入 -->
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    const BOARD_SIZE = 8;
+    const EMPTY = 0;
+    const BLACK = 1;
+    const WHITE = 2;
+
+    const DIRS = [
+      [-1, -1], [-1, 0], [-1, 1],
+      [0, -1],           [0, 1],
+      [1, -1],  [1, 0],  [1, 1]
+    ];
+
+    const PIECE_TYPES = ['paw', 'star', 'heart', 'flower', 'ribbon'];
+
+    const DIFFICULTIES = [
+      { id: 'easy', label: 'やさしい' },
+      { id: 'normal', label: 'ふつう' },
+      { id: 'hard', label: 'むずかしい' },
+      { id: 'expert', label: 'げきむず' },
+      { id: 'master', label: 'さいきょう' },
+      { id: 'god', label: 'かみさま' }
+    ];
+
+    // SVG Icons
+    const Icons = {
+      Sparkles: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>`,
+      Star: `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
+      Trophy: `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mb-4"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>`,
+    };
+
+    // --- State Variables ---
+    let board = [];
+    let pieceType = '';
+    let turn = BLACK;
+    let score = { black: 2, white: 2 };
+    let isGameOver = false;
+    let passMessage = '';
+    let validMoves = [];
+    let difficulty = 'normal';
+    let isThinking = false;
+    let worker = null;
+
+    // --- Audio System ---
+    let audioCtx = null;
+    const initAudio = () => {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return false;
+        audioCtx = new AudioContext();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      return true;
+    };
+
+    const playPopSound = () => {
+      try {
+        if (!initAudio()) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(800, audioCtx.currentTime + 0.05);
+        osc.frequency.exponentialRampToValueAtTime(400, audioCtx.currentTime + 0.15);
+        gain.gain.setValueAtTime(0, audioCtx.currentTime);
+        gain.gain.linearRampToValueAtTime(0.5, audioCtx.currentTime + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.15);
+      } catch(e) {}
+    };
+
+    const playWinSound = () => {
+      try {
+        if (!initAudio()) return;
+        const notes = [523.25, 659.25, 783.99, 1046.50];
+        const startTime = audioCtx.currentTime;
+        notes.forEach((freq, i) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, startTime + i * 0.1);
+          gain.gain.setValueAtTime(0, startTime + i * 0.1);
+          gain.gain.linearRampToValueAtTime(0.3, startTime + i * 0.1 + 0.05);
+          if (i === notes.length - 1) {
+            gain.gain.exponentialRampToValueAtTime(0.01, startTime + i * 0.1 + 0.5);
+            osc.stop(startTime + i * 0.1 + 0.5);
+          } else {
+            gain.gain.exponentialRampToValueAtTime(0.01, startTime + i * 0.1 + 0.1);
+            osc.stop(startTime + i * 0.1 + 0.1);
+          }
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(startTime + i * 0.1);
+        });
+      } catch(e) {}
+    };
+
+    const playLoseSound = () => {
+      try {
+        if (!initAudio()) return;
+        const notes = [392.00, 370.00, 349.23, 329.63];
+        const startTime = audioCtx.currentTime;
+        notes.forEach((freq, i) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(freq, startTime + i * 0.2);
+          gain.gain.setValueAtTime(0, startTime + i * 0.2);
+          gain.gain.linearRampToValueAtTime(0.2, startTime + i * 0.2 + 0.05);
+          if (i === notes.length - 1) {
+            gain.gain.exponentialRampToValueAtTime(0.01, startTime + i * 0.2 + 0.6);
+            osc.stop(startTime + i * 0.2 + 0.6);
+          } else {
+            gain.gain.exponentialRampToValueAtTime(0.01, startTime + i * 0.2 + 0.2);
+            osc.stop(startTime + i * 0.2 + 0.2);
+          }
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(startTime + i * 0.2);
+        });
+      } catch(e) {}
+    };
+
+    const playDrawSound = () => {
+      try {
+        if (!initAudio()) return;
+        const notes = [440.00, 440.00]; 
+        const startTime = audioCtx.currentTime;
+        notes.forEach((freq, i) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, startTime + i * 0.3);
+          gain.gain.setValueAtTime(0, startTime + i * 0.3);
+          gain.gain.linearRampToValueAtTime(0.2, startTime + i * 0.3 + 0.05);
+          gain.gain.exponentialRampToValueAtTime(0.01, startTime + i * 0.3 + 0.25);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(startTime + i * 0.3);
+          osc.stop(startTime + i * 0.3 + 0.3);
+        });
+      } catch(e) {}
+    };
+
+    // --- Web Worker Code ---
+    const WORKER_CODE = `
+      const BOARD_SIZE = 8;
+      const EMPTY = 0;
+      const BLACK = 1;
+      const WHITE = 2;
+      const DIRS = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+
+      const getFlippableStones = (currentBoard, row, col, player) => {
+        if (currentBoard[row][col] !== EMPTY) return [];
+        const opponent = player === BLACK ? WHITE : BLACK;
+        const flippable = [];
+        for (const [dr, dc] of DIRS) {
+          let r = row + dr, c = col + dc;
+          const temp = [];
+          while (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && currentBoard[r][c] === opponent) {
+            temp.push({ r, c });
+            r += dr; c += dc;
+          }
+          if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && currentBoard[r][c] === player && temp.length > 0) {
+            for(let i=0; i<temp.length; i++) flippable.push(temp[i]);
+          }
+        }
+        return flippable;
+      };
+
+      const getValidMoves = (currentBoard, player) => {
+        const moves = [];
+        for (let r = 0; r < BOARD_SIZE; r++) {
+          for (let c = 0; c < BOARD_SIZE; c++) {
+            if (getFlippableStones(currentBoard, r, c, player).length > 0) moves.push({ r, c });
+          }
+        }
+        return moves;
+      };
+
+      const applyMove = (currentBoard, row, col, player) => {
+        const newBoard = currentBoard.map(r => [...r]);
+        const flippable = getFlippableStones(currentBoard, row, col, player);
+        newBoard[row][col] = player;
+        flippable.forEach(({ r, c }) => newBoard[r][c] = player);
+        return newBoard;
+      };
+
+      const evaluateBoard = (currentBoard, maximizingPlayer) => {
+        const evalBoard = [
+          [ 120, -20,  20,   5,   5,  20, -20, 120],
+          [-20, -40,  -5,  -5,  -5,  -5, -40, -20],
+          [  20,  -5,  15,   3,   3,  15,  -5,  20],
+          [   5,  -5,   3,   3,   3,   3,  -5,   5],
+          [   5,  -5,   3,   3,   3,   3,  -5,   5],
+          [  20,  -5,  15,   3,   3,  15,  -5,  20],
+          [-20, -40,  -5,  -5,  -5,  -5, -40, -20],
+          [ 120, -20,  20,   5,   5,  20, -20, 120]
+        ];
+        let score = 0;
+        const opponent = maximizingPlayer === BLACK ? WHITE : BLACK;
+        for (let r = 0; r < BOARD_SIZE; r++) {
+          for (let c = 0; c < BOARD_SIZE; c++) {
+            if (currentBoard[r][c] === maximizingPlayer) score += evalBoard[r][c];
+            else if (currentBoard[r][c] === opponent) score -= evalBoard[r][c];
+          }
+        }
+        return score;
+      };
+
+      const alphaBeta = (currentBoard, depth, alpha, beta, player, maximizingPlayer) => {
+        if (depth === 0) return evaluateBoard(currentBoard, maximizingPlayer);
+        const moves = getValidMoves(currentBoard, player);
+        const opponent = player === BLACK ? WHITE : BLACK;
+
+        if (moves.length === 0) {
+          if (getValidMoves(currentBoard, opponent).length === 0) {
+            let myCount = 0, oppCount = 0;
+            const actualOpponent = maximizingPlayer === BLACK ? WHITE : BLACK;
+            currentBoard.forEach(row => row.forEach(cell => {
+              if (cell === maximizingPlayer) myCount++;
+              else if (cell === actualOpponent) oppCount++;
+            }));
+            return myCount > oppCount ? 10000 : myCount < oppCount ? -10000 : 0;
+          }
+          return alphaBeta(currentBoard, depth - 1, alpha, beta, opponent, maximizingPlayer);
+        }
+
+        if (player === maximizingPlayer) {
+          let maxEval = -Infinity;
+          for (const move of moves) {
+            const nextBoard = applyMove(currentBoard, move.r, move.c, player);
+            const ev = alphaBeta(nextBoard, depth - 1, alpha, beta, opponent, maximizingPlayer);
+            maxEval = Math.max(maxEval, ev);
+            alpha = Math.max(alpha, ev);
+            if (beta <= alpha) break;
+          }
+          return maxEval;
+        } else {
+          let minEval = Infinity;
+          for (const move of moves) {
+            const nextBoard = applyMove(currentBoard, move.r, move.c, player);
+            const ev = alphaBeta(nextBoard, depth - 1, alpha, beta, opponent, maximizingPlayer);
+            minEval = Math.min(minEval, ev);
+            beta = Math.min(beta, ev);
+            if (beta <= alpha) break;
+          }
+          return minEval;
+        }
+      };
+
+      self.onmessage = function(e) {
+        const { board, validMoves, difficulty, turn } = e.data;
+        let bestMoves = [];
+        let depth = 1;
+        
+        if (difficulty === 'easy') {
+          bestMoves = [...validMoves];
+        } else {
+          if (difficulty === 'normal') depth = 1;
+          else if (difficulty === 'hard') depth = 3;
+          else if (difficulty === 'expert') depth = 4;
+          else if (difficulty === 'master') depth = 5;
+          else if (difficulty === 'god') depth = 6;
+
+          let maxScore = -Infinity;
+          validMoves.forEach(move => {
+            const nextBoard = applyMove(board, move.r, move.c, turn);
+            let score;
+            if (depth === 1) {
+              score = evaluateBoard(nextBoard, turn);
+            } else {
+              score = alphaBeta(nextBoard, depth, -Infinity, Infinity, turn === BLACK ? WHITE : BLACK, turn);
+            }
+
+            if (score > maxScore) {
+              maxScore = score;
+              bestMoves = [move];
+            } else if (score === maxScore) {
+              bestMoves.push(move);
+            }
+          });
+        }
+
+        if (bestMoves.length > 0) {
+          const move = bestMoves[Math.floor(Math.random() * bestMoves.length)];
+          self.postMessage({ move });
+        } else {
+          self.postMessage({ move: null });
+        }
+      };
+    `;
+
+    // --- Piece SVGs ---
+    const getDefGradient = (id, color) => `
+      <linearGradient id="${id}" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="${color}" stop-opacity="1" />
+        <stop offset="65%" stop-color="${color}" stop-opacity="1" />
+        <stop offset="100%" stop-color="black" stop-opacity="0.3" />
+      </linearGradient>
+    `;
+
+    const getPawIcon = (padColor, gradId) => `
+      <svg viewBox="0 0 100 100" class="w-[85%] h-[85%] drop-shadow-sm" style="filter: drop-shadow(0 1px 2px rgba(0,0,0,0.1))">
+        <defs>${getDefGradient(gradId, padColor)}</defs>
+        ${[ 
+          { cx: 18, cy: 40, rx: 10, ry: 14, rot: -35 },
+          { cx: 38, cy: 20, rx: 11, ry: 15, rot: -12 },
+          { cx: 62, cy: 20, rx: 11, ry: 15, rot: 12 },
+          { cx: 82, cy: 40, rx: 10, ry: 14, rot: 35 }
+        ].map(f => `
+          <g transform="rotate(${f.rot} ${f.cx} ${f.cy})">
+            <ellipse cx="${f.cx}" cy="${f.cy}" rx="${f.rx}" ry="${f.ry}" fill="url(#${gradId})" />
+            <ellipse cx="${f.cx}" cy="${f.cy - f.ry * 0.4}" rx="${f.rx * 0.45}" ry="${f.ry * 0.25}" fill="white" opacity="0.6" />
+          </g>
+        `).join('')}
+        <g>
+          <path d="M28 65 Q 50 50 72 65 Q 85 80 75 90 Q 50 98 25 90 Q 15 80 28 65 Z" fill="url(#${gradId})" />
+          <path d="M35 68 Q 50 59 65 68 Q 50 64 35 68 Z" fill="white" opacity="0.7" />
+          <ellipse cx="50" cy="64" rx="16" ry="5" fill="white" opacity="0.4" />
+        </g>
+      </svg>
+    `;
+
+    const getStarIcon = (padColor, gradId) => `
+      <svg viewBox="0 0 100 100" class="w-[85%] h-[85%] drop-shadow-sm">
+        <defs>${getDefGradient(gradId, padColor)}</defs>
+        <path d="M50 12 L62 38 L90 40 L68 58 L75 85 L50 70 L25 85 L32 58 L10 40 L38 38 Z" fill="url(#${gradId})" stroke="${padColor}" stroke-width="2" stroke-linejoin="round" />
+        <path d="M50 18 L58 35 L80 37 L65 52 L50 45 Z" fill="white" opacity="0.5" />
+        <circle cx="50" cy="45" r="8" fill="white" opacity="0.3" />
+      </svg>
+    `;
+
+    const getHeartIcon = (padColor, gradId) => `
+      <svg viewBox="0 0 100 100" class="w-[85%] h-[85%] drop-shadow-sm">
+        <defs>${getDefGradient(gradId, padColor)}</defs>
+        <path d="M50 88 C 50 88, 10 55, 10 32 C 10 15, 30 10, 42 18 C 47 22, 50 30, 50 30 C 50 30, 53 22, 58 18 C 70 10, 90 15, 90 32 C 90 55, 50 88, 50 88 Z" fill="url(#${gradId})" />
+        <path d="M28 28 Q 40 18 45 30 Q 35 35 28 28 Z" fill="white" opacity="0.6" />
+        <ellipse cx="38" cy="28" rx="8" ry="4" transform="rotate(-30 38 28)" fill="white" opacity="0.4" />
+      </svg>
+    `;
+
+    const getFlowerIcon = (padColor, gradId) => `
+      <svg viewBox="0 0 100 100" class="w-[85%] h-[85%] drop-shadow-sm">
+        <defs>${getDefGradient(gradId, padColor)}</defs>
+        ${[0, 72, 144, 216, 288].map(deg => `
+          <g transform="rotate(${deg} 50 50)">
+            <circle cx="50" cy="22" r="18" fill="url(#${gradId})" />
+            <circle cx="50" cy="12" r="6" fill="white" opacity="0.5" />
+          </g>
+        `).join('')}
+        <circle cx="50" cy="50" r="16" fill="white" opacity="0.9" />
+        <circle cx="50" cy="50" r="10" fill="url(#${gradId})" opacity="0.4" />
+      </svg>
+    `;
+
+    const getRibbonIcon = (padColor, gradId) => `
+      <svg viewBox="0 0 100 100" class="w-[85%] h-[85%] drop-shadow-sm">
+        <defs>${getDefGradient(gradId, padColor)}</defs>
+        <path d="M 50 50 L 10 20 L 15 80 Z" fill="url(#${gradId})" />
+        <path d="M 50 50 L 90 20 L 85 80 Z" fill="url(#${gradId})" />
+        <circle cx="50" cy="50" r="14" fill="url(#${gradId})" />
+        <path d="M 20 40 Q 35 30 40 45" fill="none" stroke="white" stroke-width="5" stroke-linecap="round" opacity="0.5" />
+        <path d="M 80 40 Q 65 30 60 45" fill="none" stroke="white" stroke-width="5" stroke-linecap="round" opacity="0.5" />
+      </svg>
+    `;
+
+    const getPieceIcon = (type, padColor, id) => {
+      const gradId = `grad-${type}-${id}`;
+      switch(type) {
+        case 'star': return getStarIcon(padColor, gradId);
+        case 'heart': return getHeartIcon(padColor, gradId);
+        case 'flower': return getFlowerIcon(padColor, gradId);
+        case 'ribbon': return getRibbonIcon(padColor, gradId);
+        default: return getPawIcon(padColor, gradId);
+      }
+    };
+
+    // --- Game Logic ---
+    const getInitialBoardData = () => {
+      const b = Array(BOARD_SIZE).fill(null).map(() => Array(BOARD_SIZE).fill(EMPTY));
+      b[3][3] = WHITE; b[3][4] = BLACK;
+      b[4][3] = BLACK; b[4][4] = WHITE;
+      return b;
+    };
+
+    const getFlippableStones = (currentBoard, row, col, player) => {
+      if (currentBoard[row][col] !== EMPTY) return [];
+      const opponent = player === BLACK ? WHITE : BLACK;
+      const flippable = [];
+      for (const [dr, dc] of DIRS) {
+        let r = row + dr, c = col + dc;
+        const temp = [];
+        while (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && currentBoard[r][c] === opponent) {
+          temp.push({ r, c });
+          r += dr; c += dc;
+        }
+        if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && currentBoard[r][c] === player && temp.length > 0) {
+          flippable.push(...temp);
+        }
+      }
+      return flippable;
+    };
+
+    const getValidMoves = (currentBoard, player) => {
+      const moves = [];
+      for (let r = 0; r < BOARD_SIZE; r++) {
+        for (let c = 0; c < BOARD_SIZE; c++) {
+          if (getFlippableStones(currentBoard, r, c, player).length > 0) moves.push({ r, c });
+        }
+      }
+      return moves;
+    };
+
+    const applyMove = (currentBoard, row, col, player) => {
+      const newBoard = currentBoard.map(r => [...r]);
+      const flippable = getFlippableStones(currentBoard, row, col, player);
+      newBoard[row][col] = player;
+      flippable.forEach(({ r, c }) => newBoard[r][c] = player);
+      return newBoard;
+    };
+
+    // --- UI Update ---
+    const renderBoard = () => {
+      const boardEl = document.getElementById('board');
+      boardEl.innerHTML = '';
+      
+      for (let r = 0; r < BOARD_SIZE; r++) {
+        for (let c = 0; c < BOARD_SIZE; c++) {
+          const cell = board[r][c];
+          const isValidMove = !isGameOver && turn === BLACK && validMoves.some(m => m.r === r && m.c === c);
+          
+          const btn = document.createElement('button');
+          btn.id = `cell-${r}-${c}`;
+          btn.disabled = isGameOver || passMessage !== '' || turn === WHITE || isThinking;
+          btn.className = "relative w-full h-full bg-emerald-500 hover:bg-emerald-400 transition-colors flex items-center justify-center overflow-hidden focus:outline-none focus:ring-2 focus:ring-pink-300 focus:ring-inset rounded-md group active:scale-90";
+          btn.setAttribute('aria-label', `マスの位置 行${r + 1} 列${c + 1}`);
+          btn.onclick = () => handleCellClick(r, c);
+
+          let innerHTML = '';
+          if (cell !== EMPTY) {
+            const bgColor = cell === BLACK ? 'bg-neutral-800' : 'bg-white';
+            const shadow = cell === WHITE 
+              ? 'inset -2px -2px 4px rgba(0,0,0,0.1), 2px 2px 4px rgba(0,0,0,0.3)' 
+              : 'inset -2px -2px 4px rgba(0,0,0,0.5), 2px 2px 4px rgba(0,0,0,0.4)';
+            const padColor = cell === BLACK ? '#ff7b93' : '#ffb3c6';
+            innerHTML += `
+              <div class="absolute w-[85%] h-[85%] rounded-full flex items-center justify-center animate-pop-puni ${bgColor}" style="box-shadow: ${shadow}">
+                ${getPieceIcon(pieceType, padColor, `board-${r}-${c}`)}
+              </div>
+            `;
+          }
+
+          if (isValidMove && cell === EMPTY) {
+            innerHTML += `<div class="w-3.5 h-3.5 rounded-full bg-white opacity-70 shadow-sm transition-transform duration-300 group-hover:scale-150"></div>`;
+          }
+
+          btn.innerHTML = innerHTML;
+          boardEl.appendChild(btn);
+        }
+      }
+    };
+
+    const updateDifficultyUI = () => {
+      const container = document.getElementById('difficulty-buttons');
+      container.innerHTML = `<span class="text-sm font-bold text-pink-500 mr-1 w-full text-center sm:w-auto sm:text-left mb-2 sm:mb-0">CPUの強さ:</span>`;
+      DIFFICULTIES.forEach(level => {
+        const btn = document.createElement('button');
+        const isActive = difficulty === level.id;
+        btn.className = `px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-all active:scale-95 ${isActive ? 'bg-pink-400 text-white shadow-md scale-105' : 'bg-white text-pink-400 border border-pink-200 hover:bg-pink-100'}`;
+        btn.innerText = level.label;
+        btn.onclick = () => { difficulty = level.id; updateDifficultyUI(); };
+        container.appendChild(btn);
+      });
+    };
+
+    const updateStatusUI = () => {
+      document.getElementById('score-black').innerText = score.black;
+      document.getElementById('score-white').innerText = score.white;
+      
+      const pBlack = document.getElementById('player-black-panel');
+      const pWhite = document.getElementById('player-white-panel');
+      
+      if (turn === BLACK && !isGameOver) {
+        pBlack.className = "flex flex-col items-center p-3 rounded-xl min-w-[80px] transition-all duration-500 transform bg-pink-100 shadow-sm ring-2 ring-pink-300 ring-offset-2 scale-110";
+      } else {
+        pBlack.className = "flex flex-col items-center p-3 rounded-xl min-w-[80px] transition-all duration-500 transform scale-100";
+      }
+
+      if (turn === WHITE && !isGameOver) {
+        pWhite.className = "flex flex-col items-center p-3 rounded-xl min-w-[80px] transition-all duration-500 transform bg-pink-100 shadow-sm ring-2 ring-pink-300 ring-offset-2 scale-110";
+      } else {
+        pWhite.className = "flex flex-col items-center p-3 rounded-xl min-w-[80px] transition-all duration-500 transform scale-100";
+      }
+
+      const turnText = document.getElementById('turn-text');
+      if (isGameOver) {
+        document.getElementById('turn-status').innerHTML = `<span class="font-black text-lg text-pink-500 animate-in zoom-in duration-300">ゲーム終了！</span>`;
+      } else {
+        document.getElementById('turn-status').innerHTML = `<span class="font-bold text-neutral-600">${turn === BLACK ? 'あなたの番です' : 'CPUが考え中...'}</span>`;
+      }
+
+      const passEl = document.getElementById('pass-message');
+      if (passMessage) {
+        document.getElementById('pass-text').innerText = passMessage;
+        passEl.classList.remove('hidden');
+      } else {
+        passEl.classList.add('hidden');
+      }
+    };
+
+    const showParticles = (r, c) => {
+      const btn = document.getElementById(`cell-${r}-${c}`);
+      if (!btn) return;
+      const container = document.createElement('div');
+      container.className = 'absolute inset-0 pointer-events-none z-10';
+      for(let i=0; i<6; i++) {
+        const p = document.createElement('div');
+        const angle = (i * 60) * (Math.PI / 180);
+        const dist = 35;
+        p.className = 'absolute top-1/2 left-1/2 text-yellow-300 drop-shadow-md';
+        p.style.cssText = `--tx: ${Math.cos(angle)*dist}px; --ty: ${Math.sin(angle)*dist}px; --rot: ${Math.random()*180-90}deg; animation: particleOut 0.5s cubic-bezier(0.25, 1, 0.5, 1) forwards;`;
+        p.innerHTML = i % 2 === 0 ? Icons.Sparkles : Icons.Star;
+        container.appendChild(p);
+      }
+      btn.appendChild(container);
+      setTimeout(() => container.remove(), 500);
+    };
+
+    const triggerEffects = (r, c) => {
+      playPopSound();
+      showParticles(r, c);
+      const bCont = document.getElementById('board-container');
+      bCont.classList.remove('animate-board-bounce');
+      void bCont.offsetWidth; // trigger reflow
+      bCont.classList.add('animate-board-bounce');
+    };
+
+    const showModal = () => {
+      const modal = document.getElementById('modal');
+      const title = document.getElementById('modal-title');
+      const confetti = document.getElementById('confetti-container');
+      const iconContainer = document.getElementById('modal-icon');
+
+      document.getElementById('modal-score-black').innerText = score.black;
+      document.getElementById('modal-score-white').innerText = score.white;
+
+      iconContainer.innerHTML = Icons.Trophy;
+      const svgEl = iconContainer.querySelector('svg');
+
+      if (score.black > score.white) {
+        title.innerText = 'あなたの勝ち！🎉';
+        title.className = "text-2xl font-black mb-1 text-pink-500";
+        svgEl.classList.add('text-yellow-400');
+        document.getElementById('modal-score-black').classList.add('text-pink-500');
+        document.getElementById('modal-score-white').classList.remove('text-pink-500');
+        
+        // Confetti
+        const colors = ['#ffb3ba', '#bae1ff', '#baffc9', '#ffffba', '#e0bbe4', '#ffd700'];
+        let confHTML = '';
+        for(let i=0; i<60; i++) {
+          const bg = colors[Math.floor(Math.random() * colors.length)];
+          const w = Math.random() * 10 + 6;
+          const dur = Math.random() * 3 + 2;
+          const del = Math.random() * 2;
+          const br = Math.random() > 0.5 ? '50%' : '2px';
+          confHTML += `<div class="absolute" style="left: ${Math.random()*100}%; top: -10%; background-color: ${bg}; width: ${w}px; height: ${w}px; animation: confettiFall ${dur}s linear ${del}s infinite; border-radius: ${br};"></div>`;
+        }
+        confetti.innerHTML = confHTML;
+        playWinSound();
+      } else if (score.white > score.black) {
+        title.innerText = 'CPUの勝ち！😿';
+        title.className = "text-2xl font-black mb-1 text-neutral-600";
+        svgEl.classList.add('text-neutral-400');
+        document.getElementById('modal-score-black').classList.remove('text-pink-500');
+        document.getElementById('modal-score-white').classList.add('text-pink-500');
+        confetti.innerHTML = '';
+        playLoseSound();
+      } else {
+        title.innerText = '引き分け！🤝';
+        title.className = "text-2xl font-black mb-1 text-neutral-600";
+        svgEl.classList.add('text-emerald-400');
+        document.getElementById('modal-score-black').classList.remove('text-pink-500');
+        document.getElementById('modal-score-white').classList.remove('text-pink-500');
+        confetti.innerHTML = '';
+        playDrawSound();
+      }
+
+      modal.classList.remove('hidden');
+      setTimeout(() => modal.classList.remove('opacity-0'), 10);
+    };
+
+    const hideModal = () => {
+      const modal = document.getElementById('modal');
+      modal.classList.add('opacity-0');
+      setTimeout(() => {
+        modal.classList.add('hidden');
+        document.getElementById('confetti-container').innerHTML = '';
+      }, 500);
+    };
+
+    const checkGameState = () => {
+      let bCount = 0, wCount = 0;
+      board.forEach(r => r.forEach(c => {
+        if (c === BLACK) bCount++;
+        if (c === WHITE) wCount++;
+      }));
+      score = { black: bCount, white: wCount };
+      validMoves = getValidMoves(board, turn);
+
+      if (validMoves.length === 0 && (bCount + wCount < BOARD_SIZE * BOARD_SIZE) && bCount > 0 && wCount > 0) {
+        const nextTurn = turn === BLACK ? WHITE : BLACK;
+        const nextValidMoves = getValidMoves(board, nextTurn);
+        
+        if (nextValidMoves.length === 0) {
+          isGameOver = true;
+          updateStatusUI();
+          renderBoard();
+          showModal();
+        } else {
+          passMessage = `置ける場所がないため、${turn === BLACK ? 'あなた' : 'CPU'}のターンはスキップされます`;
+          updateStatusUI();
+          renderBoard();
+          setTimeout(() => {
+            passMessage = '';
+            turn = nextTurn;
+            checkGameState(); // Next turn check
+          }, 2000);
+        }
+      } else if (bCount + wCount === BOARD_SIZE * BOARD_SIZE || bCount === 0 || wCount === 0) {
+        isGameOver = true;
+        updateStatusUI();
+        renderBoard();
+        showModal();
+      } else {
+        updateStatusUI();
+        renderBoard();
+        
+        // Trigger CPU if it's White's turn
+        if (turn === WHITE && !isGameOver && passMessage === '' && !isThinking) {
+          startCPUThink();
+        }
+      }
+    };
+
+    // --- Action Handlers ---
+    const handleCellClick = (r, c) => {
+      if (isGameOver || turn === WHITE || passMessage !== '' || isThinking) return;
+      
+      const flippable = getFlippableStones(board, r, c, turn);
+      if (flippable.length === 0) return;
+
+      board = applyMove(board, r, c, turn);
+      turn = WHITE;
+      triggerEffects(r, c);
+      checkGameState();
+    };
+
+    const startCPUThink = () => {
+      const currentValidMoves = getValidMoves(board, WHITE);
+      if (currentValidMoves.length === 0) return;
+
+      isThinking = true;
+      updateStatusUI(); // Show "CPU thinking"
+
+      setTimeout(() => {
+        try {
+          const blob = new Blob([WORKER_CODE], { type: 'application/javascript' });
+          const workerUrl = URL.createObjectURL(blob);
+          worker = new Worker(workerUrl);
+
+          worker.onmessage = (e) => {
+            const move = e.data.move;
+            if (move) {
+              board = applyMove(board, move.r, move.c, WHITE);
+              turn = BLACK;
+              triggerEffects(move.r, move.c);
+            } else {
+              turn = BLACK;
+            }
+            isThinking = false;
+            worker.terminate();
+            URL.revokeObjectURL(workerUrl);
+            checkGameState();
+          };
+
+          worker.onerror = (err) => {
+            console.error("Worker Error:", err);
+            isThinking = false;
+            worker.terminate();
+            URL.revokeObjectURL(workerUrl);
+            turn = BLACK; 
+            checkGameState();
+          };
+
+          worker.postMessage({
+            board: board,
+            validMoves: currentValidMoves,
+            difficulty: difficulty,
+            turn: WHITE
+          });
+        } catch (e) {
+          console.error("Failed to start worker", e);
+          isThinking = false;
+        }
+      }, 500); 
+    };
+
+    const resetGame = () => {
+      if (worker) {
+        worker.terminate();
+        worker = null;
+      }
+      hideModal();
+      board = getInitialBoardData();
+      pieceType = PIECE_TYPES[Math.floor(Math.random() * PIECE_TYPES.length)];
+      turn = BLACK;
+      isGameOver = false;
+      passMessage = '';
+      isThinking = false;
+
+      document.getElementById('game-title').innerHTML = `オセロ ${Icons.Sparkles.replace('16','24').replace('16','24').replace('currentColor','text-yellow-400')}`;
+      document.getElementById('icon-black').innerHTML = getPieceIcon(pieceType, '#ff7b93', 'ui-black');
+      document.getElementById('icon-white').innerHTML = getPieceIcon(pieceType, '#ffb3c6', 'ui-white');
+      
+      updateDifficultyUI();
+      checkGameState();
+    };
+
+    // Initialize
+    window.onload = () => {
+      resetGame();
+    };
+
+  </script>
+</body>
+</html>
